@@ -1,0 +1,64 @@
+name: 翻配验收提醒
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '运行模式'
+        required: true
+        default: 'normal'
+        type: choice
+        options:
+          - normal
+          - baseline
+          - inspect
+
+concurrency:
+  group: verify-notify
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 运行验收提醒
+        id: run
+        env:
+          FEISHU_APP_ID:     ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_TOKEN:      ${{ secrets.FEISHU_TOKEN }}
+          FEISHU_WEBHOOK:    ${{ secrets.FEISHU_WEBHOOK }}
+          FEISHU_SHEET_URL:  ${{ secrets.FEISHU_SHEET_URL }}
+          FEISHU_SHEET_ID:   ${{ secrets.FEISHU_SHEET_ID }}
+          FEISHU_HEADER_ROW: ${{ secrets.FEISHU_HEADER_ROW }}
+          FEISHU_MAX_ROW:    ${{ secrets.FEISHU_MAX_ROW }}
+          REQUEST_TIMEOUT_MS: ${{ secrets.REQUEST_TIMEOUT_MS }}
+          REQUEST_RETRIES:    ${{ secrets.REQUEST_RETRIES }}
+          MODE: ${{ github.event.inputs.mode || 'normal' }}
+        run: node index.js "$MODE"
+
+      - name: 提交状态文件（如有变化）
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- state.json; then
+            git add state.json
+            git commit -m "chore: update notify state [skip ci]"
+            git push
+            echo "state.json 已提交"
+          else
+            echo "state.json 无变化，跳过提交"
+          fi
